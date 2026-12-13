@@ -1,4 +1,10 @@
 {
+  "settings": {
+    "icon_order": ["catalog", "iconify", "favicon", "initials"],
+    "favicon_enabled": true,
+    "favicon_mode": "redirect",
+    "favicon_cache_ttl": "24h"
+  },
   "groups": [
     {
       "name": "Внешние сервисы",
@@ -94,9 +100,10 @@
         },
         {
           "name": "Zabbix",
-          "url": "",
+          "url": "https://www.zabbix.com",
           "ip": "127.0.0.1",
-          "verify_ssl": false
+          "verify_ssl": false,
+          "icon_order": ["favicon", "catalog", "iconify", "initials"]
         }
       ]
     }

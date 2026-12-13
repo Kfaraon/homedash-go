@@ -10,7 +10,8 @@ import (
 
 // configData holds loaded config.
 type configData struct {
-	groups []Group
+	groups   []Group
+	settings Settings
 }
 
 // loadConfig loads groups from the configuration file.
@@ -20,12 +21,17 @@ func loadConfig(configFile string) (*configData, error) {
 		return nil, fmt.Errorf("чтение %s: %w", configFile, err)
 	}
 
-	// Format with groups.
+	// Format with groups (optionally with settings).
 	var root struct {
-		Groups []Group `json:"groups"`
+		Settings Settings `json:"settings"`
+		Groups   []Group  `json:"groups"`
 	}
 	if err := json.Unmarshal(data, &root); err == nil && len(root.Groups) > 0 {
-		return &configData{groups: root.Groups}, nil
+		settings, err := validateSettings(root.Settings)
+		if err != nil {
+			return nil, err
+		}
+		return &configData{groups: root.Groups, settings: settings}, nil
 	}
 
 	// Flat list of services.
@@ -81,6 +87,16 @@ func validateGroups(groups []Group) error {
 			if err := validateIP(s.IP, fmt.Sprintf("группа %q, сервис %q: IP", g.Name, s.Name)); err != nil {
 				return err
 			}
+			for _, st := range s.IconOrder {
+				k := strings.ToLower(strings.TrimSpace(st))
+				if k == "" {
+					continue
+				}
+				if !validIconStage(k) {
+					return fmt.Errorf("группа %q, сервис %q: неизвестный этап иконки %q (допустимо: %s)",
+						g.Name, s.Name, st, strings.Join(iconStageKeys, ", "))
+				}
+			}
 
 			key := strings.ToLower(strings.TrimSpace(s.Name))
 			if prevGroup, ok := serviceNames[key]; ok {
@@ -105,21 +121,29 @@ func cloneGroups(groups []Group) []Group {
 	return result
 }
 
-// saveGroupsToFile saves groups to config.json with an atomic write.
+// saveGroupsToFile saves groups to config.json with an atomic write, leaving
+// the settings block untouched (omitted).
 func saveGroupsToFile(configFile string, groups []Group) error {
-	return saveConfigToFile(configFile, groups)
+	return saveConfigToFile(configFile, groups, Settings{}, false)
 }
 
-// saveConfigToFile saves groups with an atomic write, preserving the existing
-// file mode and syncing data before the rename.
-func saveConfigToFile(configFile string, groups []Group) error {
-	data := struct {
-		Groups []Group `json:"groups"`
+// saveConfigToFile saves groups (and optionally settings) with an atomic write,
+// preserving the existing file mode and syncing data before the rename.
+// When withSettings is false the "settings" block is omitted entirely, keeping
+// the file backwards compatible with setups that do not use it.
+func saveConfigToFile(configFile string, groups []Group, settings Settings, withSettings bool) error {
+	root := struct {
+		Settings *Settings `json:"settings,omitempty"`
+		Groups   []Group   `json:"groups"`
 	}{
 		Groups: groups,
 	}
+	if withSettings && !settings.isEmpty() {
+		s := settings
+		root.Settings = &s
+	}
 
-	jsonData, err := json.MarshalIndent(data, "", "  ")
+	jsonData, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal JSON: %w", err)
 	}

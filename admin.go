@@ -66,6 +66,12 @@ func normalizeService(s Service) Service {
 	s.URL = strings.TrimSpace(s.URL)
 	s.IP = strings.TrimSpace(s.IP)
 	s.Icon = strings.TrimSpace(s.Icon)
+	if len(s.IconOrder) > 0 {
+		s.IconOrder = normalizeIconOrder(s.IconOrder)
+		if len(s.IconOrder) == 0 {
+			s.IconOrder = nil
+		}
+	}
 	return s
 }
 
@@ -81,6 +87,11 @@ func validateService(s Service) error {
 	}
 	if err := validateIP(s.IP, "IP-адрес сервиса"); err != nil {
 		return err
+	}
+	for _, st := range s.IconOrder {
+		if k := strings.ToLower(strings.TrimSpace(st)); k != "" && !validIconStage(k) {
+			return fmt.Errorf("неизвестный этап иконки: %q", st)
+		}
 	}
 	return nil
 }

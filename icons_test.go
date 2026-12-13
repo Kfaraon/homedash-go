@@ -115,7 +115,7 @@ func TestIconsCandidatesForUnknownService(t *testing.T) {
 	t.Setenv("ICONS_CONFIG_PATH", "data/icons.json")
 	r := NewIconResolver()
 
-	cands := r.IconCandidates("Brand New Tool", "")
+	cands := r.IconCandidates(IconRequest{Name: "Brand New Tool"})
 	if len(cands) < 2 {
 		t.Fatalf("expected iconify candidates, got %v", cands)
 	}
@@ -142,17 +142,79 @@ func TestIconsCandidatesCatalogEntrySingle(t *testing.T) {
 	t.Setenv("ICONS_CONFIG_PATH", "data/icons.json")
 	r := NewIconResolver()
 
-	cands := r.IconCandidates("nginx", "")
-	if len(cands) != 1 {
-		t.Fatalf("known service should have a single candidate, got %v", cands)
+	cands := r.IconCandidates(IconRequest{Name: "nginx"})
+	if len(cands) == 0 || !strings.Contains(cands[0], "simple-icons/nginx.svg") {
+		t.Fatalf("known service must resolve from catalog first, got %v", cands)
 	}
+	// Первый элемент — каталог; остальные — запасные (на случай недоступности).
+	if !strings.HasPrefix(cands[len(cands)-1], "data:image/svg+xml") {
+		t.Fatalf("last candidate must be generated initials, got %v", cands)
+	}
+}
+
+// Порядок этапов по умолчанию: catalog → iconify → favicon → initials.
+func TestIconsStageOrderDefault(t *testing.T) {
+	t.Setenv("ICONS_CONFIG_PATH", "data/icons.json")
+	r := NewIconResolver()
+
+	cands := r.IconCandidates(IconRequest{
+		Name: "Zzz Unknown Tool",
+		URL:  "https://example.com/app",
+	})
+	if len(cands) == 0 {
+		t.Fatal("no candidates")
+	}
+	// iconify идёт раньше favicon.
+	iIconify := indexOfContains(cands, "api.iconify.design")
+	iFavicon := indexOfContains(cands, "example.com/favicon.ico")
+	iAPI := indexOfContains(cands, "/api/favicon")
+	if iIconify < 0 || iFavicon < 0 || iAPI < 0 {
+		t.Fatalf("expected iconify and favicon candidates, got %v", cands)
+	}
+	if !(iIconify < iFavicon && iFavicon < iAPI) {
+		t.Fatalf("iconify must precede favicon and API: %v", cands)
+	}
+	if !strings.HasPrefix(cands[len(cands)-1], "data:image/svg+xml") {
+		t.Fatalf("initials must be last, got %v", cands)
+	}
+}
+
+// Custom per-service order: favicon раньше каталога, iconify исключён.
+func TestIconsStageOrderCustom(t *testing.T) {
+	t.Setenv("ICONS_CONFIG_PATH", "data/icons.json")
+	r := NewIconResolver()
+
+	cands := r.IconCandidates(IconRequest{
+		Name:  "Zzz Unknown Tool",
+		URL:   "https://example.com",
+		Order: []string{"favicon", "initials"},
+	})
+	if len(cands) == 0 || !strings.Contains(cands[0], "example.com/favicon.ico") {
+		t.Fatalf("favicon must be first with custom order, got %v", cands)
+	}
+	// iconify-этап исключён: нет угадывания по имени (selfhst/zzz...).
+	if indexOfContains(cands, "selfhst/zzzunknowntool") >= 0 || indexOfContains(cands, "logos/zzz") >= 0 {
+		t.Fatalf("iconify must be excluded from custom order, got %v", cands)
+	}
+	if !strings.HasPrefix(cands[len(cands)-1], "data:image/svg+xml") {
+		t.Fatalf("initials must be last, got %v", cands)
+	}
+}
+
+func indexOfContains(items []string, sub string) int {
+	for i, s := range items {
+		if strings.Contains(s, sub) {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestIconsCandidatesExplicitSingle(t *testing.T) {
 	t.Setenv("ICONS_CONFIG_PATH", "data/icons.json")
 	r := NewIconResolver()
 
-	cands := r.IconCandidates("whatever", "simple-icons:foo")
+	cands := r.IconCandidates(IconRequest{Name: "whatever", Explicit: "simple-icons:foo"})
 	if len(cands) != 2 {
 		t.Fatalf("explicit icon must yield icon + generated fallback, got %v", cands)
 	}
@@ -192,7 +254,7 @@ func TestIconsUnknownEndsWithInitials(t *testing.T) {
 	r := NewIconResolver()
 
 	for _, name := range []string{"Zzz Unknown Tool", "Definitely Not Real", "Мой Самописный Сервис"} {
-		cands := r.IconCandidates(name, "")
+		cands := r.IconCandidates(IconRequest{Name: name})
 		last := cands[len(cands)-1]
 		if !strings.HasPrefix(last, "data:image/svg+xml") {
 			t.Fatalf("%q: last candidate must be generated initials, got %q", name, last)
@@ -210,7 +272,7 @@ func TestIconsUnknownHasNoGenericCategoryIcon(t *testing.T) {
 	t.Setenv("ICONS_CONFIG_PATH", "data/icons.json")
 	r := NewIconResolver()
 
-	for _, u := range r.IconCandidates("SmartApe", "") {
+	for _, u := range r.IconCandidates(IconRequest{Name: "SmartApe"}) {
 		if strings.Contains(u, "help-circle") || strings.Contains(u, "mdi/application") {
 			t.Fatalf("unknown service got generic icon: %q", u)
 		}
@@ -238,7 +300,7 @@ func TestIconsCandidatesLookupDisabledFromConfig(t *testing.T) {
 	t.Setenv("ICONS_CONFIG_PATH", path)
 
 	r := NewIconResolver()
-	cands := r.IconCandidates("Brand New Tool", "")
+	cands := r.IconCandidates(IconRequest{Name: "Brand New Tool"})
 	if len(cands) != 1 {
 		t.Fatalf("lookup disabled should yield only the fallback, got %v", cands)
 	}
@@ -252,7 +314,7 @@ func TestIconsCandidatesLookupCollectionsFromConfig(t *testing.T) {
 	t.Setenv("ICONS_CONFIG_PATH", path)
 
 	r := NewIconResolver()
-	cands := r.IconCandidates("Brand New Tool", "")
+	cands := r.IconCandidates(IconRequest{Name: "Brand New Tool"})
 	if len(cands) < 2 || !strings.Contains(cands[0], "api.iconify.design/logos/brandnewtool.svg") {
 		t.Fatalf("expected logos candidate first, got %v", cands)
 	}

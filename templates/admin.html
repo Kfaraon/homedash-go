@@ -99,6 +99,54 @@
             <h2>+ Добавить группу</h2>
         </div>
 
+        <!-- ====== Настройки иконок ====== -->
+        <section class="admin-group-section icon-settings-section" id="iconSettings">
+            <div class="admin-group-header">
+                <div class="group-title-row">
+                    <h2>🎨 Иконки</h2>
+                </div>
+            </div>
+            <div class="icon-settings-body">
+                <p class="icon-settings-hint">
+                    Порядок выбора иконки. Первый удачный этап выигрывает; «Инициалы»
+                    всегда последний. Изменения применяются ко всем сервисам, у
+                    которых порядок не переопределён индивидуально.
+                </p>
+
+                <div class="icon-presets" id="iconPresets">
+                    <button type="button" class="preset-btn" data-preset="library">Библиотека</button>
+                    <button type="button" class="preset-btn" data-preset="site">Сайт</button>
+                    <button type="button" class="preset-btn" data-preset="initials">Только буквы</button>
+                    <button type="button" class="preset-btn" data-preset="custom">Свой…</button>
+                </div>
+
+                <ul class="icon-order-list" id="iconOrderList"></ul>
+
+                <div class="icon-favicon-opts">
+                    <label class="checkbox-group">
+                        <input type="checkbox" id="faviconEnabled">
+                        <span>Искать иконку на сайте сервиса (favicon)</span>
+                    </label>
+                    <label class="icon-select-row">
+                        <span>Режим favicon:</span>
+                        <select id="faviconMode">
+                            <option value="redirect">redirect — браузер качает у сайта</option>
+                            <option value="proxy">proxy — сервер качает и отдаёт</option>
+                        </select>
+                    </label>
+                    <label class="icon-select-row">
+                        <span>Кэш favicon:</span>
+                        <input type="text" id="faviconTTL" placeholder="24h" size="8">
+                    </label>
+                </div>
+
+                <div class="icon-settings-actions">
+                    <button class="btn btn-primary" type="button" onclick="saveIconSettings()">Сохранить</button>
+                    <span class="icon-settings-status" id="iconSettingsStatus"></span>
+                </div>
+            </div>
+        </section>
+
         <!-- ====== Footer ====== -->
         <!--
         <footer class="footer">
@@ -131,6 +179,28 @@
             <div class="form-group">
                 <label for="modalServiceIcon">Иконка (опционально)</label>
                 <input type="text" id="modalServiceIcon" placeholder="simple-icons:plex">
+            </div>
+            <div class="form-group">
+                <label>Порядок иконок</label>
+                <div class="icon-order-radios" id="modalIconOrderRadios">
+                    <label class="radio-row"><input type="radio" name="modalIconOrder" value="global" checked> <span>Как глобально</span></label>
+                    <label class="radio-row"><input type="radio" name="modalIconOrder" value="library"> <span>Библиотека</span></label>
+                    <label class="radio-row"><input type="radio" name="modalIconOrder" value="site"> <span>Сайт</span></label>
+                    <label class="radio-row"><input type="radio" name="modalIconOrder" value="initials"> <span>Только буквы</span></label>
+                    <label class="radio-row"><input type="radio" name="modalIconOrder" value="custom"> <span>Свой…</span></label>
+                </div>
+                <div class="icon-custom-order" id="modalIconCustomOrder" style="display:none">
+                    <ul class="icon-order-list small" id="modalIconOrderList"></ul>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Предпросмотр</label>
+                <div class="icon-preview-box">
+                    <div class="icon-bubble icon-preview-bubble" id="modalIconPreviewBubble">
+                        <img class="service-icon-img" id="modalIconPreview" alt="">
+                    </div>
+                    <span class="icon-preview-note" id="modalIconPreviewNote"></span>
+                </div>
             </div>
             <div class="form-group checkbox-group">
                 <input type="checkbox" id="modalServiceSSL">
@@ -442,6 +512,253 @@
         });
 
         /* ── Add service ── */
+        /* ── Icon order: пресеты ── */
+        const ICON_STAGES = ['catalog', 'iconify', 'favicon', 'initials'];
+        const STAGE_LABELS = {
+            catalog: 'Каталог',
+            iconify: 'Библиотека (iconify)',
+            favicon: 'Иконка сайта',
+            initials: 'Инициалы'
+        };
+        const PRESETS = {
+            library:  ['catalog', 'iconify', 'favicon', 'initials'],
+            site:     ['favicon', 'catalog', 'iconify', 'initials'],
+            initials: ['initials']
+        };
+
+        function normalizeOrder(order) {
+            const seen = new Set();
+            const out = [];
+            (order || []).forEach(k => {
+                if (!ICON_STAGES.includes(k) || k === 'initials' || seen.has(k)) return;
+                seen.add(k);
+                out.push(k);
+            });
+            out.push('initials');
+            return out;
+        }
+
+        function orderToPreset(order) {
+            const o = normalizeOrder(order).join(',');
+            for (const [name, preset] of Object.entries(PRESETS)) {
+                if (normalizeOrder(preset).join(',') === o) return name;
+            }
+            return 'custom';
+        }
+
+        // Рендер сортируемого списка этапов с чекбоксами.
+        function renderOrderList(ul, order, onChange) {
+            if (!ul) return;
+            const current = normalizeOrder(order);
+            ul.innerHTML = '';
+            ICON_STAGES.forEach(stage => {
+                const on = current.includes(stage);
+                const li = document.createElement('li');
+                li.className = 'icon-order-item' + (stage === 'initials' ? ' locked' : '');
+                li.dataset.stage = stage;
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = on;
+                cb.disabled = stage === 'initials';
+                cb.dataset.stage = stage;
+                cb.addEventListener('change', () => {
+                    let next = Array.from(ul.querySelectorAll('input:checked')).map(i => i.dataset.stage);
+                    next = normalizeOrder(next);
+                    renderOrderList(ul, next, onChange);
+                    if (onChange) onChange(next);
+                });
+
+                const label = document.createElement('span');
+                label.textContent = STAGE_LABELS[stage] || stage;
+
+                const grip = document.createElement('span');
+                grip.className = 'icon-order-grip';
+                grip.textContent = (!on || stage === 'initials') ? '' : '⋮⋮';
+                grip.draggable = on && stage !== 'initials';
+                grip.addEventListener('dragstart', e => {
+                    e.dataTransfer.setData('text/plain', stage);
+                    li.classList.add('dragging');
+                });
+                grip.addEventListener('dragend', () => li.classList.remove('dragging'));
+
+                li.appendChild(cb);
+                li.appendChild(label);
+                li.appendChild(grip);
+                ul.appendChild(li);
+            });
+
+            // Обработчики dragover/drop навешиваем один раз на сам список.
+            // Колбэк храним на элементе, чтобы он не «застывал» на первом рендере.
+            ul._onOrderChange = onChange;
+            if (!ul.dataset.dragBound) {
+                ul.dataset.dragBound = '1';
+                ul.addEventListener('dragover', e => {
+                    const dragging = ul.querySelector('.dragging');
+                    if (!dragging || dragging.dataset.stage === 'initials') return;
+                    e.preventDefault();
+                    const after = getDragAfterElement(ul, e.clientY);
+                    if (after == null) ul.appendChild(dragging);
+                    else ul.insertBefore(dragging, after);
+                });
+                ul.addEventListener('drop', () => {
+                    const next = normalizeOrder(Array.from(ul.children).map(li => li.dataset.stage));
+                    renderOrderList(ul, next, ul._onOrderChange);
+                    if (ul._onOrderChange) ul._onOrderChange(next);
+                });
+            }
+        }
+
+        function getDragAfterElement(ul, y) {
+            const els = [...ul.querySelectorAll('.icon-order-item:not(.dragging):not(.locked)')];
+            return els.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = y - box.top - box.height / 2;
+                if (offset < 0 && offset > closest.offset) return { offset, element: child };
+                return closest;
+            }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+        }
+
+        /* ── Глобальные настройки иконок ── */
+        let globalIconOrder = ICON_STAGES.slice();
+
+        async function loadIconSettings() {
+            try {
+                const data = await api('/api/admin/settings');
+                globalIconOrder = normalizeOrder(data.settings.icon_order || ICON_STAGES);
+                document.getElementById('faviconEnabled').checked = data.settings.favicon_enabled !== false;
+                document.getElementById('faviconMode').value = data.settings.favicon_mode || 'redirect';
+                document.getElementById('faviconTTL').value = data.settings.favicon_cache_ttl || '';
+                renderOrderList(document.getElementById('iconOrderList'), globalIconOrder, () => updatePresetButtons());
+                updatePresetButtons();
+            } catch (e) {
+                const st = document.getElementById('iconSettingsStatus');
+                if (st) st.textContent = 'Не удалось загрузить: ' + e.message;
+            }
+        }
+
+        function updatePresetButtons() {
+            const preset = orderToPreset(globalIconOrder);
+            document.querySelectorAll('#iconPresets .preset-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.preset === preset);
+            });
+        }
+
+        document.addEventListener('click', e => {
+            const btn = e.target.closest('#iconPresets .preset-btn');
+            if (!btn) return;
+            const preset = btn.dataset.preset;
+            if (preset === 'custom') {
+                renderOrderList(document.getElementById('iconOrderList'), globalIconOrder, () => updatePresetButtons());
+            } else {
+                globalIconOrder = normalizeOrder(PRESETS[preset]);
+                renderOrderList(document.getElementById('iconOrderList'), globalIconOrder, () => updatePresetButtons());
+            }
+            updatePresetButtons();
+        });
+
+        window.saveIconSettings = async function () {
+            const st = document.getElementById('iconSettingsStatus');
+            const settings = {
+                icon_order: globalIconOrder,
+                favicon_enabled: document.getElementById('faviconEnabled').checked,
+                favicon_mode: document.getElementById('faviconMode').value,
+                favicon_cache_ttl: document.getElementById('faviconTTL').value.trim()
+            };
+            try {
+                await api('/api/admin/settings', 'PUT', { settings });
+                showToast('Настройки иконок сохранены');
+                if (st) st.textContent = 'Сохранено';
+            } catch (e) {
+                showToast(e.message, 'error');
+                if (st) st.textContent = e.message;
+            }
+        };
+
+        /* ── Предпросмотр иконки в модалке сервиса ── */
+        function currentModalService() {
+            return {
+                name: document.getElementById('modalServiceName').value.trim(),
+                url: document.getElementById('modalServiceURL').value.trim(),
+                icon: document.getElementById('modalServiceIcon').value.trim(),
+                verify_ssl: document.getElementById('modalServiceSSL').checked
+            };
+        }
+
+        function selectedModalOrder() {
+            const sel = document.querySelector('input[name="modalIconOrder"]:checked');
+            const val = sel ? sel.value : 'global';
+            if (val === 'global') return null;
+            if (val === 'library') return PRESETS.library;
+            if (val === 'site') return PRESETS.site;
+            if (val === 'initials') return PRESETS.initials;
+            const ul = document.getElementById('modalIconOrderList');
+            return normalizeOrder(Array.from(ul.querySelectorAll('input:checked')).map(i => i.dataset.stage));
+        }
+
+        function updateIconPreview() {
+            const img = document.getElementById('modalIconPreview');
+            const note = document.getElementById('modalIconPreviewNote');
+            const bubble = document.getElementById('modalIconPreviewBubble');
+            if (!img) return;
+            const svc = currentModalService();
+            if (!svc.name) {
+                img.removeAttribute('src');
+                if (note) note.textContent = 'Введите название сервиса';
+                return;
+            }
+            const order = selectedModalOrder();
+            const params = new URLSearchParams({ name: svc.name, icon: svc.icon, url: svc.url });
+            if (order) params.set('order', order.join(','));
+            if (svc.verify_ssl) params.set('verify_ssl', '1');
+
+            fetch('/api/admin/icon-candidates?' + params.toString())
+                .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+                .then(data => {
+                    const cands = data.candidates || [];
+                    if (bubble) bubble.style.backgroundColor = data.color || '';
+                    if (!cands.length) { if (note) note.textContent = 'Иконка не найдена'; return; }
+                    let i = 0;
+                    img.onerror = () => {
+                        i += 1;
+                        if (i < cands.length) { img.src = cands[i]; return; }
+                        if (note) note.textContent = 'Иконка не загрузилась';
+                    };
+                    img.src = cands[0];
+                    if (note) note.textContent = order
+                        ? ('Порядок: ' + order.map(s => STAGE_LABELS[s] || s).join(' → '))
+                        : 'Как глобально';
+                })
+                .catch(e => { if (note) note.textContent = 'Ошибка: ' + e.message; });
+        }
+
+        function setupModalIconControls() {
+            document.querySelectorAll('input[name="modalIconOrder"]').forEach(r => {
+                r.addEventListener('change', () => {
+                    const val = document.querySelector('input[name="modalIconOrder"]:checked').value;
+                    const custom = document.getElementById('modalIconCustomOrder');
+                    if (custom) custom.style.display = val === 'custom' ? '' : 'none';
+                    updateIconPreview();
+                });
+            });
+            ['modalServiceName', 'modalServiceURL', 'modalServiceIcon', 'modalServiceSSL'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('input', updateIconPreview);
+                el.addEventListener('change', updateIconPreview);
+            });
+        }
+
+        function resetModalIconOrder(order) {
+            const preset = order && order.length ? orderToPreset(order) : 'global';
+            const radios = document.querySelectorAll('input[name="modalIconOrder"]');
+            radios.forEach(r => { r.checked = (r.value === preset); });
+            const useOrder = order && order.length ? normalizeOrder(order) : ICON_STAGES.slice();
+            renderOrderList(document.getElementById('modalIconOrderList'), useOrder, updateIconPreview);
+            const custom = document.getElementById('modalIconCustomOrder');
+            if (custom) custom.style.display = preset === 'custom' ? '' : 'none';
+        }
+
         window.addServiceToGroup = function(groupName) {
             document.getElementById('modalTitle').textContent = 'Добавить сервис';
             document.getElementById('modalGroupName').value = groupName;
@@ -451,8 +768,10 @@
             document.getElementById('modalServiceIP').value = '';
             document.getElementById('modalServiceIcon').value = '';
             document.getElementById('modalServiceSSL').checked = false;
+            resetModalIconOrder(null);
             clearAllServiceErrors();
             document.getElementById('serviceModal').classList.add('active');
+            updateIconPreview();
         };
 
         /* ── Edit service ── */
@@ -478,8 +797,10 @@
             document.getElementById('modalServiceIP').value = service.ip || '';
             document.getElementById('modalServiceIcon').value = service.icon || '';
             document.getElementById('modalServiceSSL').checked = service.verify_ssl || false;
+            resetModalIconOrder(service.icon_order || null);
             clearAllServiceErrors();
             document.getElementById('serviceModal').classList.add('active');
+            updateIconPreview();
         };
 
         /* ── Save service ── */
@@ -493,6 +814,8 @@
                 icon: document.getElementById('modalServiceIcon').value.trim(),
                 verify_ssl: document.getElementById('modalServiceSSL').checked
             };
+            const order = selectedModalOrder();
+            if (order) service.icon_order = order;
 
             // Очищаем все ошибки
             clearAllServiceErrors();
@@ -799,6 +1122,10 @@
                 closeDeleteModal();
             }
         });
+
+        /* ── Icon settings init ── */
+        setupModalIconControls();
+        loadIconSettings();
     })();
     </script>
 </body>

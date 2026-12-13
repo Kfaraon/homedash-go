@@ -62,6 +62,10 @@ type App struct {
 	idleTimeout  time.Duration
 
 	iconResolver *IconResolver
+	favicons     *FaviconResolver
+
+	settingsMu sync.RWMutex
+	settings   Settings
 }
 
 // AppState holds runtime state with thread-safe access
@@ -127,6 +131,7 @@ func NewApp() (*App, error) {
 	app.isRefreshing.Store(false)
 
 	app.iconResolver = NewIconResolver()
+	app.favicons = newFaviconResolver()
 
 	// IP providers config. По умолчанию используются сервисы вне популярных
 	// VPN-маршрутов (AWS/Google/Hetzner), а не Cloudflare: если часть трафика
@@ -150,6 +155,7 @@ func NewApp() (*App, error) {
 	if err := app.ValidateGroups(cfg.groups); err != nil {
 		return nil, fmt.Errorf("некорректная конфигурация %s: %w", app.ConfigFile, err)
 	}
+	app.SetSettings(cfg.settings)
 	app.SetGroups(cfg.groups)
 
 	// Initialize HTTP transports
@@ -179,10 +185,20 @@ func (app *App) initTemplates() error {
 		"resolveIcon":    app.ResolveIcon,
 		"resolveColor":   app.ResolveColor,
 		"resolveIconCDN": app.ResolveIconCDN,
-		// iconCandidates возвращает основной URL иконки и запасные из iconify
-		// (если сервис не найден в icons.json).
-		"iconCandidates": func(name, explicit string) []string {
-			return app.iconResolver.IconCandidates(name, explicit)
+		// iconCandidates возвращает основной URL иконки и запасные: подбор по
+		// имени (iconify), иконка сайта (favicon) и буквенная заглушка.
+		"iconCandidates": func(name, explicit, svcURL string, verifySSL bool, svcOrder []string) []string {
+			order := svcOrder
+			if len(order) == 0 {
+				order = app.GetSettings().IconOrder
+			}
+			return app.iconResolver.IconCandidates(IconRequest{
+				Name:      name,
+				Explicit:  explicit,
+				URL:       svcURL,
+				Order:     order,
+				VerifySSL: verifySSL,
+			})
 		},
 	}
 	homeTmpl, err := template.New("home.html").Funcs(homeFuncs).ParseFiles("templates/home.html")
@@ -219,7 +235,51 @@ func (app *App) ValidateGroups(groups []Group) error {
 
 // SaveGroups saves groups to the config file
 func (app *App) SaveGroups(groups []Group) error {
-	return saveGroupsToFile(app.ConfigFile, groups)
+	return saveConfigToFile(app.ConfigFile, groups, app.GetSettings(), true)
+}
+
+// GetSettings returns a copy of the global settings.
+func (app *App) GetSettings() Settings {
+	app.settingsMu.RLock()
+	defer app.settingsMu.RUnlock()
+	s := app.settings
+	if len(s.IconOrder) > 0 {
+		s.IconOrder = append([]string(nil), s.IconOrder...)
+	}
+	return s
+}
+
+// SetSettings replaces the global settings and applies side effects.
+func (app *App) SetSettings(s Settings) {
+	app.settingsMu.Lock()
+	app.settings = s
+	app.settingsMu.Unlock()
+
+	if app.favicons != nil {
+		app.favicons.setTTL(s.faviconCacheTTLOrDefault(24 * time.Hour))
+	}
+}
+
+// SaveSettings validates and persists settings together with the current groups.
+func (app *App) SaveSettings(s Settings) error {
+	normalized, err := validateSettings(s)
+	if err != nil {
+		return err
+	}
+	app.adminMu.Lock()
+	defer app.adminMu.Unlock()
+	app.reloadMu.Lock()
+	defer app.reloadMu.Unlock()
+
+	app.State.mu.RLock()
+	groups := cloneGroups(app.State.groups)
+	app.State.mu.RUnlock()
+
+	if err := saveConfigToFile(app.ConfigFile, groups, normalized, true); err != nil {
+		return err
+	}
+	app.SetSettings(normalized)
+	return nil
 }
 
 // GetGroups returns a copy of current groups (thread-safe)
@@ -443,10 +503,13 @@ func (app *App) buildRouter() http.Handler {
 	mux.Handle("/api/status", app.trackAccessMiddleware(http.HandlerFunc(app.ServeStatus)))
 	mux.Handle("/health", app.trackAccessMiddleware(http.HandlerFunc(app.ServeHealth)))
 	mux.HandleFunc("/api/myip", app.ServeMyIP)
+	mux.HandleFunc("/api/favicon", app.ServeFavicon)
 
 	adminMux := http.NewServeMux()
 	adminMux.HandleFunc("/admin", app.ServeAdmin)
 	adminMux.HandleFunc("/api/admin/groups", app.apiAdminGroups)
+	adminMux.HandleFunc("/api/admin/settings", app.apiAdminSettings)
+	adminMux.HandleFunc("/api/admin/icon-candidates", app.apiIconCandidates)
 	adminMux.HandleFunc("/api/admin/group", app.handleGroupCRUD)
 	adminMux.HandleFunc("/api/admin/service/move", app.apiAdminMoveService)
 	adminMux.HandleFunc("/api/admin/service/reorder", app.apiAdminReorderServices)
@@ -616,6 +679,7 @@ func (app *App) reloadConfig() {
 
 	app.iconResolver.ClearCache()
 	app.circuitBreaker.Reset()
+	app.SetSettings(cfg.settings)
 	app.SetGroups(g)
 
 	n := 0

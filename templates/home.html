@@ -46,8 +46,8 @@
                     <div class="card-header">
                         <div class="icon-bubble" style="background-color: {{resolveColor .Name}};">
                             <img class="service-icon-img"
-                                 src="{{index (iconCandidates .Name .Icon) 0}}"
-                                 data-icon-candidates="{{range $i, $u := iconCandidates .Name .Icon}}{{if $i}} {{end}}{{$u}}{{end}}"
+                                 src="{{index (iconCandidates .Name .Icon .URL .VerifySSL .IconOrder) 0}}"
+                                 data-icon-candidates="{{range $i, $u := iconCandidates .Name .Icon .URL .VerifySSL .IconOrder}}{{if $i}} {{end}}{{$u}}{{end}}"
                                  alt=""
                                  loading="lazy"
                                  decoding="async"

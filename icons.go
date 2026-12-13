@@ -463,63 +463,104 @@ func (r *IconResolver) iconifySlugs(name string) []string {
 	return []string{joined, hyphenated}
 }
 
+// IconRequest описывает вход для подбора иконки.
+type IconRequest struct {
+	Name      string   // название сервиса
+	Explicit  string   // поле icon в конфиге (ручной выбор)
+	URL       string   // URL сервиса (для этапа favicon)
+	Order     []string // порядок этапов; пусто = глобальный/дефолтный
+	VerifySSL bool     // для запросов к сайту сервиса
+}
+
+// iconifyCandidates возвращает URL-кандидаты подбора по имени сервиса.
+func (r *IconResolver) iconifyCandidates(name string) []string {
+	slugs := r.iconifySlugs(name)
+	if len(slugs) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(r.lookupCollections)*len(slugs))
+	for _, coll := range r.lookupCollections {
+		for _, slug := range slugs {
+			out = append(out, r.buildCDNURL(coll, slug, ""))
+		}
+	}
+	return out
+}
+
 // IconCandidates возвращает упорядоченный список URL иконок, которые нужно
 // попробовать для сервиса. Первый элемент — основной src, остальные — запасные
 // (проверяются в браузере через onerror).
 //
-// Если сервиса нет в каталоге и включён lookup, сначала пробуются иконки
-// iconify по имени сервиса. Важно: категорийная заглушка в цепочку НЕ
-// добавляется — иначе она (например, mdi:help-circle) успешно загружается и
-// браузер никогда не доходит до буквенной заглушки. Последним элементом всегда
-// идёт сгенерированная иконка из инициалов имени.
-func (r *IconResolver) IconCandidates(name, explicitIcon string) []string {
-	generated := r.getCachedFallbackSVG(name)
+// Порядок этапов определяется req.Order (или дефолтом): catalog → iconify →
+// favicon → initials. Этап "initials" всегда последний и добавляется
+// принудительно. Явно заданное поле icon (req.Explicit) имеет высший приоритет
+// и не участвует в конвейере.
+func (r *IconResolver) IconCandidates(req IconRequest) []string {
+	generated := r.getCachedFallbackSVG(req.Name)
 
 	// Явно заданная иконка — доверяем пользователю, но оставляем буквенный
 	// фолбэк на случай битого id/недоступного URL.
-	if explicitIcon != "" {
-		return []string{r.ResolveIconCDN(name, explicitIcon), generated}
+	if req.Explicit != "" {
+		return []string{r.ResolveIconCDN(req.Name, req.Explicit), generated}
 	}
 
-	n := r.normalizeName(name)
-	if n == "" {
-		return []string{generated}
-	}
-	// Известный сервис (точное или нечёткое совпадение) — одна иконка.
-	if _, ok := r.iconMap[n]; ok {
-		return []string{r.ResolveIconCDN(name, "")}
-	}
-	if r.findEntry(n) != nil {
-		return []string{r.ResolveIconCDN(name, "")}
-	}
-
-	// Неизвестный сервис: без lookup сразу генерируем по инициалам.
-	if !r.lookupEnabled {
-		return []string{generated}
-	}
-
-	slugs := r.iconifySlugs(name)
-	if len(slugs) == 0 {
-		return []string{generated}
-	}
-
-	seen := map[string]bool{}
-	urls := make([]string, 0, len(r.lookupCollections)*len(slugs)+1)
-	for _, coll := range r.lookupCollections {
-		for _, slug := range slugs {
-			u := r.buildCDNURL(coll, slug, "")
-			if seen[u] {
-				continue
+	var urls []string
+	for _, stage := range effectiveIconOrder(req.Order) {
+		switch stage {
+		case IconStageCatalog:
+			if u := r.catalogIcon(req.Name); u != "" {
+				urls = append(urls, u)
 			}
-			seen[u] = true
-			urls = append(urls, u)
+		case IconStageIconify:
+			if r.lookupEnabled {
+				urls = append(urls, r.iconifyCandidates(req.Name)...)
+			}
+		case IconStageFavicon:
+			urls = append(urls, r.faviconCandidates(req.URL, req.VerifySSL)...)
+		case IconStageInitials:
+			urls = append(urls, generated)
 		}
 	}
-	// Последним — сгенерированная иконка по инициалам.
-	if len(urls) == 0 || !seen[generated] {
+
+	urls = dedupStrings(urls)
+	// Гарантируем буквенную заглушку в самом конце.
+	if len(urls) == 0 || urls[len(urls)-1] != generated {
 		urls = append(urls, generated)
 	}
 	return urls
+}
+
+// catalogIcon возвращает URL иконки сервиса из каталога или пустую строку.
+func (r *IconResolver) catalogIcon(name string) string {
+	n := r.normalizeName(name)
+	if n == "" {
+		return ""
+	}
+	if _, ok := r.iconMap[n]; !ok && r.findEntry(n) == nil {
+		return ""
+	}
+	return r.ResolveIconCDN(name, "")
+}
+
+// faviconCandidates собирает кандидатов этапа favicon: стандартные догадки
+// (/favicon.ico и т.п.) и серверный endpoint разбора <link rel=icon>.
+func (r *IconResolver) faviconCandidates(serviceURL string, verifySSL bool) []string {
+	u := strings.TrimSpace(serviceURL)
+	if u == "" {
+		return nil
+	}
+	out := standardFaviconCandidates(u)
+	if len(out) == 0 {
+		return nil
+	}
+
+	q := url.Values{}
+	q.Set("url", u)
+	if !verifySSL {
+		q.Set("insecure", "1")
+	}
+	out = append(out, "/api/favicon?"+q.Encode())
+	return out
 }
 
 // ResolveIconCDN формирует полный URL или data:URI для отображения иконки.

@@ -609,3 +609,146 @@ justify-content: space-between;
   }
   .service-row.dragging, .modal-overlay, .toast { transition: none !important; }
 }
+/* ---------- Icon settings section ---------- */
+.icon-settings-section {
+    margin-top: 1.25rem;
+}
+.icon-settings-body {
+    padding: 1rem 1.25rem 1.25rem;
+}
+.icon-settings-hint {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    margin: 0 0 1rem;
+    max-width: 60ch;
+}
+.icon-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+.preset-btn {
+    padding: 0.4rem 0.85rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all var(--transition);
+}
+.preset-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.preset-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+.icon-order-list {
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-width: 380px;
+}
+.icon-order-list.small {
+    margin-bottom: 0.5rem;
+}
+.icon-order-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.7rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    font-size: 0.9rem;
+}
+.icon-order-item.locked {
+    opacity: 0.65;
+}
+.icon-order-item.dragging {
+    opacity: 0.5;
+}
+.icon-order-grip {
+    margin-left: auto;
+    cursor: grab;
+    color: var(--text-muted);
+    letter-spacing: -2px;
+    user-select: none;
+}
+.icon-favicon-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+}
+.icon-select-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.9rem;
+}
+.icon-select-row select,
+.icon-select-row input {
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+}
+.icon-settings-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+.icon-settings-status {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+
+/* ---------- Per-service icon order (modal) ---------- */
+.icon-order-radios {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+.radio-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+.icon-custom-order {
+    margin-top: 0.6rem;
+}
+.icon-preview-box {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+}
+.icon-preview-bubble {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.icon-preview-bubble .service-icon-img {
+    width: 28px;
+    height: 28px;
+}
+.icon-preview-note {
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+}
